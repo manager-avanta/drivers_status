@@ -1,0 +1,238 @@
+from dataclasses import dataclass
+from datetime import time, datetime
+from pathlib import Path
+from typing import Optional, List
+import pandas as pd
+import re
+from googleapiclient.discovery import build
+from oauth2client.service_account import ServiceAccountCredentials
+
+# --- Списки для фильтрации ---
+BLACK_LIST = {"LB0084E РЕФ", "Lada Largus 0408KT-1", "А0994К-1 РЕФ", "А0996К-1 РЕФ", "А1677К-1 РЕФ"}
+TRUCK_BRENDS_FILTER = ("SITRAK", "SCANIA", "MAN", "DAF")
+
+# Предкомпилированный паттерн: ищем любое из слов без учёта регистра
+_TRUCK_PATTERN = re.compile(
+    "|".join(map(re.escape, TRUCK_BRENDS_FILTER)),
+    re.IGNORECASE,
+)
+
+@dataclass
+class Record:
+    """Одна строка таблицы как объект."""
+    object_name: str                 # столбец A — Объект
+    start_time: Optional[object]     # столбец B — Время начала
+    end_time: Optional[object]       # столбец C — Время завершения
+    can_mileage_km: Optional[float]  # столбец D — Пробег CAN, км
+
+    def __repr__(self) -> str:
+        return (
+            f"Record(object={self.object_name!r}, "
+            f"start={self.start_time}, end={self.end_time}, "
+            f"mileage={self.can_mileage_km})"
+        )
+
+    def is_valid(self) -> bool:
+        """Базовая проверка: объект заполнен и пробег — число."""
+        return bool(self.object_name) and self.can_mileage_km is not None
+
+
+def normalize_name(raw_name: str) -> Optional[str]:
+    """
+    Постобработка названия объекта.
+    Возвращает нормализованную строку или None, если запись нужно удалить.
+    """
+    name = str(raw_name).strip()
+
+    # 1) Удалить записи, точно совпадающие с blackList
+    if name in BLACK_LIST:
+        return None
+
+     # 2) Удалить из строки слова из truckBrendsFilter
+    name = _TRUCK_PATTERN.sub("", name)
+
+    # 3) Удалить все пробелы
+    name = name.replace(" ", "")
+
+    # Если после очистки ничего не осталось — тоже отбрасываем
+    if not name:
+        return None
+
+    return name
+
+def parse_excel(file_path: str, sheet_name=0) -> List[Record]:
+    p = Path(file_path)
+    if not p.exists():
+        raise FileNotFoundError(f"Файл не найден: {p.resolve()}")
+
+    df = pd.read_excel(p, sheet_name=sheet_name, header=None)
+
+    records: List[Record] = []
+
+    # 2-я строка Excel = индекс 1
+    for idx in range(1, len(df)):
+        obj = df.iloc[idx, 0]  # A
+
+        if pd.isna(obj):
+            continue
+        if str(obj).strip().lower().startswith("итого"):
+            break
+
+        normalized = normalize_name(obj)
+        if normalized is None:
+            continue  # запись отфильтрована
+
+        mileage_raw = df.iloc[idx, 3]  # D
+        mileage = None
+        if not pd.isna(mileage_raw):
+            try:
+                mileage = float(mileage_raw)
+            except (TypeError, ValueError):
+                mileage = None
+
+        records.append(
+            Record(
+                object_name=normalized,
+                start_time=df.iloc[idx, 1],   # B
+                end_time=df.iloc[idx, 2],     # C
+                can_mileage_km=mileage,
+            )
+        )
+
+    return records
+
+
+if __name__ == "__main__":
+    data = parse_excel(r"test_data.xlsx")
+
+    for rec in data:
+        print(rec)
+
+    print(f"\nВсего записей: {len(data)}")
+    print(f"Валидных: {sum(r.is_valid() for r in data)}")
+
+
+
+
+# ----------------------------------------------------
+
+
+# --- НАСТРОЙКИ ---
+CREDENTIALS_FILE = 'avantsheetbot-61fbd2b62c8d.json'  # Путь к ключу
+SPREADSHEET_ID = '1aZhBUlaZsU9JeBdkXm1__qiaKMOU8hgZzgQeQguAKRA'  # ID из URL таблицы
+RANGE_START = 'Sheet1!A1'  # Лист и стартовая ячейка
+JSON_FILE_PATH = 'data.json'  # Ваш JSON файл
+SHEET_NAME = 'Sheet1'
+ROW_HEADER = 1                 # строка с названиями объектов (1-based)
+ROW_DATA = 5
+
+
+# 3. Авторизация
+SCOPES = ['https://www.googleapis.com/auth/spreadsheets']
+creds = ServiceAccountCredentials.from_json_keyfile_name(CREDENTIALS_FILE, SCOPES)
+service = build('sheets', 'v4', credentials=creds)
+
+
+meta = service.spreadsheets().get(
+    spreadsheetId=SPREADSHEET_ID,
+    fields="sheets.properties"
+).execute()
+
+for s in meta["sheets"]:
+    p = s["properties"]
+    print(p["sheetId"], p["title"])
+
+
+def normalize_header(h: str) -> str:
+    """Нормализация заголовка так же, как имени объекта (без пробелов)."""
+    return str(h).replace(" ", "").strip()
+
+
+def col_letter(idx: int) -> str:
+    """0-based индекс столбца -> буква (A, B, ..., AA)."""
+    s = ""
+    idx += 1
+    while idx:
+        idx, r = divmod(idx - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+# 1) Читаем строку 1 — заголовки с названиями объектов
+header_resp = service.spreadsheets().values().get(
+    spreadsheetId=SPREADSHEET_ID,
+    range=f"{SHEET_NAME}!{ROW_HEADER}:{ROW_HEADER}"
+).execute()
+header = header_resp.get("values", [[]])[0]
+
+# Карта: нормализованное имя -> 0-based индекс столбца
+col_map = {}
+for i, h in enumerate(header):
+    if h:
+        col_map[normalize_header(h)] = i
+
+# 2) Формируем обновления значений и примечаний по records
+value_updates = []
+note_requests = []
+
+records = parse_excel(r"test_data.xlsx")
+
+for rec in records:  # <-- используем records
+    key = normalize_header(rec.object_name)
+    if key not in col_map:
+        print(f"⚠️ Столбец для объекта {rec.object_name!r} не найден — пропуск")
+        continue
+
+    col_idx = col_map[key]
+    col = col_letter(col_idx)
+
+    # start и end в одной ячейке строки 5
+    start_str = rec.start_time.strftime("%H:%M:%S") if hasattr(rec.start_time, "strftime") else str(rec.start_time)
+    end_str = rec.end_time.strftime("%H:%M:%S") if hasattr(rec.end_time, "strftime") else str(rec.end_time)
+    combined = f"{start_str} - {end_str}"
+
+    value_updates.append({
+        "range": f"{SHEET_NAME}!{col}{ROW_DATA}",
+        "values": [[combined]]
+    })
+
+    # mileage — в примечание к этой же ячейке
+    mileage_str = "" if rec.can_mileage_km is None else str(rec.can_mileage_km)
+    note_requests.append({
+        "updateCells": {
+            "range": {
+                "sheetId": SPREADSHEET_ID,
+                "startRowIndex": ROW_DATA - 1,
+                "endRowIndex": ROW_DATA,
+                "startColumnIndex": col_idx,
+                "endColumnIndex": col_idx + 1,
+            },
+            "rows": [{
+                "values": [{
+                    "note": f"Пробег CAN: {mileage_str} км"
+                }]
+            }],
+            "fields": "note"
+        }
+    })
+
+
+
+# 3) Записываем значения (одним batch-запросом)
+if value_updates:
+    service.spreadsheets().values().batchUpdate(
+        spreadsheetId=SPREADSHEET_ID,
+        body={
+            "valueInputOption": "RAW",
+            "data": value_updates,
+        }
+    ).execute()
+
+# 4) Записываем примечания
+if note_requests:
+    service.spreadsheets().batchUpdate(
+        spreadsheetId=SPREADSHEET_ID,
+        body={"requests": note_requests}
+    ).execute()
+
+print(f"Записано ячеек: {len(value_updates)}, примечаний: {len(note_requests)}")

@@ -1,11 +1,12 @@
 from dataclasses import dataclass
-from datetime import time, datetime
+from datetime import datetime, timedelta, time as dt_time
 from pathlib import Path
 from typing import Optional, List
 import pandas as pd
 import re
 from googleapiclient.discovery import build
 from oauth2client.service_account import ServiceAccountCredentials
+import math
 
 # --- Списки для фильтрации ---
 BLACK_LIST = {"LB0084E РЕФ", "Lada Largus 0408KT-1", "А0994К-1 РЕФ", "А0996К-1 РЕФ", "А1677К-1 РЕФ"}
@@ -102,6 +103,22 @@ def parse_excel(file_path: str, sheet_name=0) -> List[Record]:
     return records
 
 
+now = datetime.now()
+
+def to_datetime(val, now_dt):
+    """Преобразует строку 'HH:MM:SS' или datetime в datetime на дате now_dt."""
+    if isinstance(val, datetime):
+        return val
+    if isinstance(val, dt_time):
+        return datetime.combine(now_dt.date(), val)
+    if isinstance(val, str):
+        try:
+            t = datetime.strptime(val.strip(), "%H:%M:%S").time()
+            return datetime.combine(now_dt.date(), t)
+        except ValueError:
+            return None
+    return None  # nan, None и прочее
+
 if __name__ == "__main__":
     data = parse_excel(r"test_data.xlsx")
 
@@ -118,8 +135,9 @@ if __name__ == "__main__":
 
 
 # --- НАСТРОЙКИ ---
-CREDENTIALS_FILE = 'avantsheetbot-61fbd2b62c8d.json'  # Путь к ключу
+CREDENTIALS_FILE = 'avantsheetbot-a8e898b9894d.json'  # Путь к ключу
 SPREADSHEET_ID = '1aZhBUlaZsU9JeBdkXm1__qiaKMOU8hgZzgQeQguAKRA'  # ID из URL таблицы
+SHEET_ID = '0'
 RANGE_START = 'Sheet1!A1'  # Лист и стартовая ячейка
 JSON_FILE_PATH = 'data.json'  # Ваш JSON файл
 SHEET_NAME = 'Sheet1'
@@ -186,10 +204,20 @@ for rec in records:  # <-- используем records
     col_idx = col_map[key]
     col = col_letter(col_idx)
 
-    # start и end в одной ячейке строки 5
-    start_str = rec.start_time.strftime("%H:%M:%S") if hasattr(rec.start_time, "strftime") else str(rec.start_time)
-    end_str = rec.end_time.strftime("%H:%M:%S") if hasattr(rec.end_time, "strftime") else str(rec.end_time)
-    combined = f"{start_str} - {end_str}"
+    start_dt = to_datetime(rec.start_time, now)
+    end_dt = to_datetime(rec.end_time, now)
+
+    start_str = start_dt.strftime("%H:%M:%S") if start_dt else str(rec.start_time)
+    end_str = end_dt.strftime("%H:%M:%S") if end_dt else str(rec.end_time)
+
+    if end_dt is not None:
+        delta = now - end_dt
+        is_driving = timedelta(0) <= delta < timedelta(hours=1)
+    else:
+        is_driving = False
+
+    status_line = f"едет {end_str}" if is_driving else f"на паузе {end_str}"
+    combined = f"старт ОК {start_str}\n{status_line}"
 
     value_updates.append({
         "range": f"{SHEET_NAME}!{col}{ROW_DATA}",
@@ -201,7 +229,7 @@ for rec in records:  # <-- используем records
     note_requests.append({
         "updateCells": {
             "range": {
-                "sheetId": SPREADSHEET_ID,
+                "sheetId": SHEET_ID,
                 "startRowIndex": ROW_DATA - 1,
                 "endRowIndex": ROW_DATA,
                 "startColumnIndex": col_idx,

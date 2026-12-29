@@ -11,7 +11,7 @@ import math
 # --- Списки для фильтрации ---
 BLACK_LIST = {"LB0084E РЕФ", "Lada Largus 0408KT-1", "А0994К-1 РЕФ", "А0996К-1 РЕФ", "А1677К-1 РЕФ"}
 TRUCK_BRENDS_FILTER = ("SITRAK", "SCANIA", "MAN", "DAF")
-TEST_DATA = 'raw_statisctics_data_29_12_2026_11_24.xlsx'
+TEST_DATA = 'merged.xlsx'
 
 # Предкомпилированный паттерн: ищем любое из слов без учёта регистра
 _TRUCK_PATTERN = re.compile(
@@ -22,10 +22,14 @@ _TRUCK_PATTERN = re.compile(
 @dataclass
 class Record:
     """Одна строка таблицы как объект."""
-    object_name: str                 # столбец A — Объект
-    start_time: Optional[object]     # столбец B — Время начала
-    end_time: Optional[object]       # столбец C — Время завершения
-    can_mileage_km: Optional[float]  # столбец D — Пробег CAN, км
+    object_name: str                 # A — Объект
+    date: Optional[object]           # B — Дата
+    location: Optional[str]          # C — Место
+    coordinates: Optional[str]        # D — Координаты
+    speed: Optional[float]           # E — Скорость
+    start_time: Optional[object]     # F — Время начала
+    end_time: Optional[object]       # G — Время завершения
+    can_mileage_km: Optional[float]  # H — Пробег CAN, км
 
     def __repr__(self) -> str:
         return (
@@ -62,6 +66,20 @@ def normalize_name(raw_name: str) -> Optional[str]:
 
     return name
 
+def _to_float(val) -> Optional[float]:
+    if pd.isna(val):
+        return None
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return None
+
+def _to_str(val) -> Optional[str]:
+    if pd.isna(val):
+        return None
+    s = str(val).strip()
+    return s or None
+
 def parse_excel(file_path: str, sheet_name=0) -> List[Record]:
     p = Path(file_path)
     if not p.exists():
@@ -71,7 +89,7 @@ def parse_excel(file_path: str, sheet_name=0) -> List[Record]:
 
     records: List[Record] = []
 
-    # 2-я строка Excel = индекс 1
+    # 2-я строка Excel = индекс 1 (первая строка — заголовки)
     for idx in range(1, len(df)):
         obj = df.iloc[idx, 0]  # A
 
@@ -84,25 +102,20 @@ def parse_excel(file_path: str, sheet_name=0) -> List[Record]:
         if normalized is None:
             continue  # запись отфильтрована
 
-        mileage_raw = df.iloc[idx, 3]  # D
-        mileage = None
-        if not pd.isna(mileage_raw):
-            try:
-                mileage = float(mileage_raw)
-            except (TypeError, ValueError):
-                mileage = None
-
         records.append(
             Record(
                 object_name=normalized,
-                start_time=df.iloc[idx, 1],   # B
-                end_time=df.iloc[idx, 2],     # C
-                can_mileage_km=mileage,
+                date=df.iloc[idx, 1],          # B — Дата
+                location=_to_str(df.iloc[idx, 2]),   # C — Место
+                coordinates=_to_str(df.iloc[idx, 3]), # D — Координаты
+                speed=_to_float(df.iloc[idx, 4]),    # E — Скорость
+                start_time=df.iloc[idx, 5],    # F — Время начала
+                end_time=df.iloc[idx, 6],      # G — Время завершения
+                can_mileage_km=_to_float(df.iloc[idx, 7]),  # H — Пробег CAN, км
             )
         )
 
     return records
-
 
 now = datetime.now()
 
@@ -123,9 +136,6 @@ def to_datetime(val, now_dt):
 if __name__ == "__main__":
     data = parse_excel(TEST_DATA)
 
-    for rec in data:
-        print(rec)
-
     print(f"\nВсего записей: {len(data)}")
     print(f"Валидных: {sum(r.is_valid() for r in data)}")
 
@@ -136,14 +146,13 @@ if __name__ == "__main__":
 
 
 # --- НАСТРОЙКИ ---
-CREDENTIALS_FILE = 'avantsheetbot-ef1881213d94.json'  # Путь к ключу
+CREDENTIALS_FILE = 'avantsheetbot-c95877f330ca.json'  # Путь к ключу
 SPREADSHEET_ID = '1aZhBUlaZsU9JeBdkXm1__qiaKMOU8hgZzgQeQguAKRA'  # ID из URL таблицы
 SHEET_ID = '0'
 RANGE_START = 'Sheet1!A1'  # Лист и стартовая ячейка
 JSON_FILE_PATH = 'data.json'  # Ваш JSON файл
 SHEET_NAME = 'Sheet1'
 ROW_HEADER = 1                 # строка с названиями объектов (1-based)
-ROW_DATA = 5
 
 
 # 3. Авторизация
@@ -233,15 +242,41 @@ for rec in records:  # <-- используем records
     else:
         is_driving = False
 
+    # Читаем текущее значение целевой ячейки
+    current_resp = service.spreadsheets().values().get(
+        spreadsheetId=SPREADSHEET_ID,
+        range=f"{SHEET_NAME}!{col}{target_row}"
+    ).execute()
+    current_values = current_resp.get("values", [])
+    existing_raw = current_values[0][0] if current_values and current_values[0] else ""
+
+    # Убираем старые строки статуса
+    MARKERS = ("старт ОК", "едет", "на паузе")
+    existing_lines = [
+        line for line in existing_raw.splitlines()
+        if line.strip() and not any(m in line for m in MARKERS)
+    ]
+    existing = "\n".join(existing_lines)
+
     if end_str:
         status_line = f"{end_str} едет" if is_driving else f"{end_str} на паузе"
     else:
         status_line = "? едет"
 
+    if rec.location:
+        status_line = f"{status_line} {rec.location}"
+
     if start_str:
-        combined = f"{start_str} старт ОК\n{status_line}"
+        start_line = f"{start_str} старт ОК"
     else:
-        combined = f"? старт ОК\n{status_line}"
+        start_line = "? старт ОК"
+
+    if start_line == "? старт ОК" and status_line.startswith("? едет"):
+        combined = f"стоит {rec.location}" if rec.location else "стоит"
+    elif existing:
+        combined = f"{start_line}\n{existing}\n{status_line}"
+    else:
+        combined = f"{start_line}\n{status_line}"
 
     value_updates.append({
         "range": f"{SHEET_NAME}!{col}{target_row}",

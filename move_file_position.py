@@ -1,11 +1,10 @@
-import os
 import shutil
 from datetime import datetime
 from pathlib import Path
 
 DOWNLOADS_DIR = Path(r"C:\Users\Spedition5\Downloads")
 TARGET_DIR = Path(r"D:\bot_project")
-KEYWORD = "Общий"
+KEYWORD = "Текущее местоположение"
 
 
 def find_latest_xlsx(directory: Path, keyword: str) -> Path | None:
@@ -24,12 +23,12 @@ def main():
         raise SystemExit(f"❌ В {DOWNLOADS_DIR} не найден .xlsx с '{KEYWORD}' в названии")
 
     mtime = datetime.fromtimestamp(latest.stat().st_mtime)
-    new_name = f"raw_statisctics_data_{mtime.strftime('%d_%m_%Y_%H_%M')}.xlsx"
+    new_name = f"raw_position_data_{mtime.strftime('%d_%m_%Y_%H_%M')}.xlsx"
     target = TARGET_DIR / new_name
 
     TARGET_DIR.mkdir(parents=True, exist_ok=True)
     if target.exists():
-        target.unlink()  # перезаписать, если файл с такой датой уже есть
+        target.unlink()
 
     shutil.move(str(latest), str(target))
     print(f"✅ {latest.name} → {target}")

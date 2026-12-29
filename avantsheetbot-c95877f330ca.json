@@ -1,0 +1,13 @@
+{
+  "type": "service_account",
+  "project_id": "avantsheetbot",
+  "private_key_id": "c95877f330cab970e1d50be249ec0c7d9c5c80d0",
+  "private_key": "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCzhWtQt8gdENou\nnapTAZQYFYtoBBNEKg+SYEQoZkeBWan7TfIDobBITSPonxUxvbh7zDA+8ztTpw+q\nT3WDl757E7NyxrSqFMp8dv0bQsJUARjEbAqw42EA5fk+nnqlwAnT+/WEYK+P9teo\nWdZwP7k+gKb1lUZ1mpeRpzaTCaPjBTFjldb+npPl7YqVUeh3YgKsB4mviIC7NPWU\nGs6H9ilfCbcIQGAXW7Aafb3VX9Xbmx3wiusBkPHBEYkf5cP3wNnJ0I1oYoPlhoNs\nxqu/toKuF20jCaNZPlTz+0VbiBTBdQcrwYnnZC2j4aquTgmP/ultyrbeOyvUiPVK\nL3DQbU6DAgMBAAECggEABqzuaaj72wDWbCdWvxFu9VpPvcVxBfbeb13/CtWK0SeJ\nZ5vlZPctO/MKY8sOmbPpWUklfiHDUgADWBzuTL9myOLZqGn1K+HsCabPEKVx3nfP\n+PXfi+ZYpBTpKMfx3Zn/g495+LszrBHMwSjeDXyBIe7cxoMPhK4D9tmV8O/J1VY7\nFhkE77L3cq6vyCG4m13Eoz45MrPwQPCi0v00btCjMSz+CRE59v85EZk2XdeV6He6\nFEsUs6ztMDGLjqEJE8ojqFCvdJXS6x0DrBLNFtp/B9exB3dVFF9WFwU25vXX3Udh\nhEtjUa7ZjSWJK0IgotJ9XwAkuGhgx35Md5VKVr+3KQKBgQDrCw9ZU173Sfz+q8I1\nquKyeQQfHTPmb52fNLyY0gaRG6KeamyLzw78LiSE01A+Rh8FzQ3QronFeqgSc1Hr\nzMWQAgiHVffWrr3L6QRR5w2tpiZoDz4Y1oL26yrPML3z+YwW2IuRsY+fFc9t+V6M\nkKCJOpaDecDMK8Mn1+9DeJWWfQKBgQDDhwzXuVXC4hjV/VzHKzXih2F+A1jPJZNe\n0NDgg+0SqbMF6W8V6desYOvfSsIy1owb6w+/zJtNxcHVnlV6K0Yjz4TRT1CSbv3J\nyJ7T8otuXUTcaFHxsrHdUGysxfiTy3SsSd8i2hs6n2UWEi+u5nWSJqY0ziUpJz3F\nQ9hmEIKI/wKBgBl6WW+VWfX0TzhL5gFrRKeT9p5oy/duoedgEBGAsrWICViisKF3\nEGjFl6/OOCSH9VTrpVO5l7WQViep2Hd2+vNhRQtmhjb/OhOgbpdyNEleeUtOW6zV\nk9ywITPUVMLdihHv5zEjzi2wb4u8PEOAaeZ2M1qNGBkJpV3sSkNGDvEBAoGAea5F\nBsdXINX2IM3w/B3fBd+8g2Bv11IKGXqYUvCnC/NB7w7ry9ZgGu2iPK7YlizAuusZ\nPQKHL+o/C8LibQobN1QA0wWqHccm93l7pmkN7pvqq8PcIy9S02kmiIsXfFqkfEfo\nrlbPlTb3ALpGpHDVgCO/UaNsquS541aqiDIEGl8CgYEAz50Jc+0ZKSPGFAAf1jYW\nQF91Gm+MPxO2wjOc4Cm8S9pWIdAyDf7vyRfa3uH4Y43Pwman4k9M4XRGQ9yzOjDs\nk5kIfwYk7hgDvFOvBA4Jm7wYitj+fuoWw60BsLbkG9pgx97RjrqAFTzRyBaljttJ\nK0PxjWp96OpF+JZ5EXepL10=\n-----END PRIVATE KEY-----\n",
+  "client_email": "sheetbot@avantsheetbot.iam.gserviceaccount.com",
+  "client_id": "104474608320122218197",
+  "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+  "token_uri": "https://oauth2.googleapis.com/token",
+  "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+  "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/sheetbot%40avantsheetbot.iam.gserviceaccount.com",
+  "universe_domain": "googleapis.com"
+}

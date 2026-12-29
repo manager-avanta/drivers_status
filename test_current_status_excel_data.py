@@ -11,6 +11,7 @@ import math
 # --- Списки для фильтрации ---
 BLACK_LIST = {"LB0084E РЕФ", "Lada Largus 0408KT-1", "А0994К-1 РЕФ", "А0996К-1 РЕФ", "А1677К-1 РЕФ"}
 TRUCK_BRENDS_FILTER = ("SITRAK", "SCANIA", "MAN", "DAF")
+TEST_DATA = 'raw_statisctics_data_29_12_2026_11_24.xlsx'
 
 # Предкомпилированный паттерн: ищем любое из слов без учёта регистра
 _TRUCK_PATTERN = re.compile(
@@ -120,7 +121,7 @@ def to_datetime(val, now_dt):
     return None  # nan, None и прочее
 
 if __name__ == "__main__":
-    data = parse_excel(r"test_data.xlsx")
+    data = parse_excel(TEST_DATA)
 
     for rec in data:
         print(rec)
@@ -135,7 +136,7 @@ if __name__ == "__main__":
 
 
 # --- НАСТРОЙКИ ---
-CREDENTIALS_FILE = 'avantsheetbot-a8e898b9894d.json'  # Путь к ключу
+CREDENTIALS_FILE = 'avantsheetbot-ef1881213d94.json'  # Путь к ключу
 SPREADSHEET_ID = '1aZhBUlaZsU9JeBdkXm1__qiaKMOU8hgZzgQeQguAKRA'  # ID из URL таблицы
 SHEET_ID = '0'
 RANGE_START = 'Sheet1!A1'  # Лист и стартовая ячейка
@@ -193,7 +194,23 @@ for i, h in enumerate(header):
 value_updates = []
 note_requests = []
 
-records = parse_excel(r"test_data.xlsx")
+records = parse_excel(TEST_DATA)
+
+today_str = datetime.now().strftime("%d.%m")  # например "28.12"
+
+col_a = service.spreadsheets().values().get(
+    spreadsheetId=SPREADSHEET_ID,
+    range=f"{SHEET_NAME}!A:A"
+).execute().get("values", [])
+
+target_row = None
+for i, row in enumerate(col_a, start=1):  # i — 1-based номер строки
+    if row and row[0].strip() == today_str:
+        target_row = i
+        break
+
+if target_row is None:
+    raise RuntimeError(f"Строка с датой {today_str} не найдена в столбце A")
 
 for rec in records:  # <-- используем records
     key = normalize_header(rec.object_name)
@@ -207,8 +224,8 @@ for rec in records:  # <-- используем records
     start_dt = to_datetime(rec.start_time, now)
     end_dt = to_datetime(rec.end_time, now)
 
-    start_str = start_dt.strftime("%H:%M:%S") if start_dt else str(rec.start_time)
-    end_str = end_dt.strftime("%H:%M:%S") if end_dt else str(rec.end_time)
+    start_str = start_dt.strftime("%H:%M:%S") if start_dt else ""
+    end_str = end_dt.strftime("%H:%M:%S") if end_dt else ""
 
     if end_dt is not None:
         delta = now - end_dt
@@ -216,30 +233,36 @@ for rec in records:  # <-- используем records
     else:
         is_driving = False
 
-    status_line = f"едет {end_str}" if is_driving else f"на паузе {end_str}"
-    combined = f"старт ОК {start_str}\n{status_line}"
+    if end_str:
+        status_line = f"{end_str} едет" if is_driving else f"{end_str} на паузе"
+    else:
+        status_line = "? едет"
+
+    if start_str:
+        combined = f"{start_str} старт ОК\n{status_line}"
+    else:
+        combined = f"? старт ОК\n{status_line}"
 
     value_updates.append({
-        "range": f"{SHEET_NAME}!{col}{ROW_DATA}",
+        "range": f"{SHEET_NAME}!{col}{target_row}",
         "values": [[combined]]
     })
 
-    # mileage — в примечание к этой же ячейке
     mileage_str = "" if rec.can_mileage_km is None else str(rec.can_mileage_km)
     note_requests.append({
         "updateCells": {
-            "range": {
-                "sheetId": SHEET_ID,
-                "startRowIndex": ROW_DATA - 1,
-                "endRowIndex": ROW_DATA,
-                "startColumnIndex": col_idx,
-                "endColumnIndex": col_idx + 1,
-            },
-            "rows": [{
-                "values": [{
+          "range": {
+              "sheetId": SHEET_ID,
+              "startRowIndex": target_row - 1,
+             "endRowIndex": target_row,
+             "startColumnIndex": col_idx,
+              "endColumnIndex": col_idx + 1,
+          },
+          "rows": [{
+              "values": [{
                     "note": f"Пробег CAN: {mileage_str} км"
-                }]
-            }],
+             }]
+         }],
             "fields": "note"
         }
     })

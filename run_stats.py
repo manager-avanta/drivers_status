@@ -13,6 +13,8 @@ SCRIPTS = [
 
 
 def main():
+    forwarded = sys.argv[1:]  # всё, что передали run_stats.py
+
     for script in SCRIPTS:
         path = PROJECT_DIR / script
         if not path.exists():
@@ -21,7 +23,7 @@ def main():
 
         print(f"\n▶️ Запуск: {script}")
         result = subprocess.run(
-            [sys.executable, str(path)],
+            [sys.executable, str(path), *forwarded],
             cwd=str(PROJECT_DIR),
         )
 

@@ -6,12 +6,86 @@ import pandas as pd
 import re
 from googleapiclient.discovery import build
 from oauth2client.service_account import ServiceAccountCredentials
-import math
+import argparse
+
+parser = argparse.ArgumentParser()
+parser.add_argument(
+    "--env",
+    choices=["dev", "prod"],
+    default="dev",
+    help="Окружение: dev (по умолчанию) или prod",
+)
+parser.add_argument("--no-values", action="store_true", help="Не записывать значения")
+parser.add_argument("--no-notes", action="store_true", help="Не записывать примечания")
+args = parser.parse_args()
+
+WRITE_VALUES = not args.no_values
+WRITE_NOTES = not args.no_notes
 
 # --- Списки для фильтрации ---
 BLACK_LIST = {"LB0084E РЕФ", "Lada Largus 0408KT-1", "А0994К-1 РЕФ", "А0996К-1 РЕФ", "А1677К-1 РЕФ"}
 TRUCK_BRENDS_FILTER = ("SITRAK", "SCANIA", "MAN", "DAF")
 TEST_DATA = 'merged.xlsx'
+
+
+# --- dev НАСТРОЙКИ ---
+DEV_CREDENTIALS_FILE = "avantsheetbot-cac9972767d8.json"
+DEV_SPREADSHEET_ID = "1aZhBUlaZsU9JeBdkXm1__qiaKMOU8hgZzgQeQguAKRA"
+DEV_SHEET_ID = "0"
+DEV_JSON_FILE_PATH = "data.json"
+DEV_SHEET_NAME = "Sheet1"
+DEV_ROW_HEADER = 1
+
+
+def parse_env():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--env",
+        choices=["dev", "prod"],
+        default="dev",
+        help="Окружение: dev (по умолчанию) или prod",
+    )
+    # остальные флаги тоже здесь
+    parser.add_argument("--no-values", action="store_true", help="Не записывать значения")
+    parser.add_argument("--no-notes", action="store_true", help="Не записывать примечания")
+    return parser.parse_args()
+
+
+def load_env_config(env: str) -> dict:
+    if env == "prod":
+        return {
+            "CREDENTIALS_FILE": PROD_CREDENTIALS_FILE,
+            "SPREADSHEET_ID": PROD_SPREADSHEET_ID,
+            "SHEET_ID": PROD_SHEET_ID,
+            "JSON_FILE_PATH": PROD_JSON_FILE_PATH,
+            "SHEET_NAME": PROD_SHEET_NAME,
+            "ROW_HEADER": PROD_ROW_HEADER,
+        }
+    return {
+        "CREDENTIALS_FILE": DEV_CREDENTIALS_FILE,
+        "SPREADSHEET_ID": DEV_SPREADSHEET_ID,
+        "SHEET_ID": DEV_SHEET_ID,
+        "JSON_FILE_PATH": DEV_JSON_FILE_PATH,
+        "SHEET_NAME": DEV_SHEET_NAME,
+        "ROW_HEADER": DEV_ROW_HEADER,
+    }
+
+
+args = parse_env()
+cfg = load_env_config(args.env)
+
+CREDENTIALS_FILE = cfg["CREDENTIALS_FILE"]
+SPREADSHEET_ID = cfg["SPREADSHEET_ID"]
+SHEET_ID = cfg["SHEET_ID"]
+JSON_FILE_PATH = cfg["JSON_FILE_PATH"]
+SHEET_NAME = cfg["SHEET_NAME"]
+ROW_HEADER = cfg["ROW_HEADER"]
+
+WRITE_VALUES = not args.no_values
+WRITE_NOTES = not args.no_notes
+
+print(f"🌍 env: {args.env} | spreadsheet: {SPREADSHEET_ID} | sheet: {SHEET_NAME}")
+             
 
 # Предкомпилированный паттерн: ищем любое из слов без учёта регистра
 _TRUCK_PATTERN = re.compile(
@@ -145,14 +219,6 @@ if __name__ == "__main__":
 # ----------------------------------------------------
 
 
-# --- НАСТРОЙКИ ---
-CREDENTIALS_FILE = 'avantsheetbot-c95877f330ca.json'  # Путь к ключу
-SPREADSHEET_ID = '1aZhBUlaZsU9JeBdkXm1__qiaKMOU8hgZzgQeQguAKRA'  # ID из URL таблицы
-SHEET_ID = '0'
-RANGE_START = 'Sheet1!A1'  # Лист и стартовая ячейка
-JSON_FILE_PATH = 'data.json'  # Ваш JSON файл
-SHEET_NAME = 'Sheet1'
-ROW_HEADER = 1                 # строка с названиями объектов (1-based)
 
 
 # 3. Авторизация
@@ -302,10 +368,11 @@ for rec in records:  # <-- используем records
         }
     })
 
-
+written_values = 0
+written_notes = 0
 
 # 3) Записываем значения (одним batch-запросом)
-if value_updates:
+if WRITE_VALUES and value_updates:
     service.spreadsheets().values().batchUpdate(
         spreadsheetId=SPREADSHEET_ID,
         body={
@@ -313,12 +380,14 @@ if value_updates:
             "data": value_updates,
         }
     ).execute()
+    written_values = len(value_updates)
 
 # 4) Записываем примечания
-if note_requests:
+if WRITE_NOTES and note_requests:
     service.spreadsheets().batchUpdate(
         spreadsheetId=SPREADSHEET_ID,
         body={"requests": note_requests}
     ).execute()
+    written_notes = len(note_requests)
 
-print(f"Записано ячеек: {len(value_updates)}, примечаний: {len(note_requests)}")
+print(f"Записано ячеек: {written_values}, примечаний: {written_notes}")

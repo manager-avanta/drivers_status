@@ -8,19 +8,6 @@ from googleapiclient.discovery import build
 from oauth2client.service_account import ServiceAccountCredentials
 import argparse
 
-parser = argparse.ArgumentParser()
-parser.add_argument(
-    "--env",
-    choices=["dev", "prod"],
-    default="dev",
-    help="Окружение: dev (по умолчанию) или prod",
-)
-parser.add_argument("--no-values", action="store_true", help="Не записывать значения")
-parser.add_argument("--no-notes", action="store_true", help="Не записывать примечания")
-args = parser.parse_args()
-
-WRITE_VALUES = not args.no_values
-WRITE_NOTES = not args.no_notes
 
 # --- Списки для фильтрации ---
 BLACK_LIST = {"LB0084E РЕФ", "Lada Largus 0408KT-1", "А0994К-1 РЕФ", "А0996К-1 РЕФ", "А1677К-1 РЕФ"}
@@ -29,7 +16,7 @@ TEST_DATA = 'merged.xlsx'
 
 
 # --- dev НАСТРОЙКИ ---
-DEV_CREDENTIALS_FILE = "avantsheetbot-cac9972767d8.json"
+DEV_CREDENTIALS_FILE = "avantsheetbot-8b52324d4d6f.json"
 DEV_SPREADSHEET_ID = "1aZhBUlaZsU9JeBdkXm1__qiaKMOU8hgZzgQeQguAKRA"
 DEV_SHEET_ID = "0"
 DEV_JSON_FILE_PATH = "data.json"
@@ -48,6 +35,13 @@ def parse_env():
     # остальные флаги тоже здесь
     parser.add_argument("--no-values", action="store_true", help="Не записывать значения")
     parser.add_argument("--no-notes", action="store_true", help="Не записывать примечания")
+    parser.add_argument("--no-start", action="store_true", help="Не записывать 'старт ОК'")
+    parser.add_argument("--no-status", action="store_true", help="Не записывать 'едет'/'на паузе'")
+    parser.add_argument(
+        "--with-location",
+        action="store_true",
+        help="Добавлять местоположение в ячейку статуса",
+    )
     return parser.parse_args()
 
 
@@ -72,6 +66,12 @@ def load_env_config(env: str) -> dict:
 
 
 args = parse_env()
+WRITE_VALUES = not args.no_values
+WRITE_NOTES = not args.no_notes
+WITH_LOCATION = args.with_location
+WRITE_START = not args.no_start
+WRITE_STATUS = not args.no_status
+
 cfg = load_env_config(args.env)
 
 CREDENTIALS_FILE = cfg["CREDENTIALS_FILE"]
@@ -84,8 +84,14 @@ ROW_HEADER = cfg["ROW_HEADER"]
 WRITE_VALUES = not args.no_values
 WRITE_NOTES = not args.no_notes
 
-print(f"🌍 env: {args.env} | spreadsheet: {SPREADSHEET_ID} | sheet: {SHEET_NAME}")
-             
+print(
+    f"🌍 env: {args.env} | spreadsheet: {SPREADSHEET_ID} | sheet: {SHEET_NAME} | "
+    f"values: {'✅' if WRITE_VALUES else '❌'} | "
+    f"notes: {'✅' if WRITE_NOTES else '❌'} | "
+    f"location: {'✅' if WITH_LOCATION else '❌'}"
+    f"note start: {'✅' if WRITE_START else '❌'}"
+    f"note status: {'✅' if WRITE_STATUS else '❌'}"
+)    
 
 # Предкомпилированный паттерн: ищем любое из слов без учёта регистра
 _TRUCK_PATTERN = re.compile(
@@ -316,57 +322,76 @@ for rec in records:  # <-- используем records
     current_values = current_resp.get("values", [])
     existing_raw = current_values[0][0] if current_values and current_values[0] else ""
 
-    # Убираем старые строки статуса
-    MARKERS = ("старт ОК", "едет", "на паузе")
-    existing_lines = [
-        line for line in existing_raw.splitlines()
-        if line.strip() and not any(m in line for m in MARKERS)
-    ]
-    existing = "\n".join(existing_lines)
+     # Убираем старые строки статуса
+    MARKERS_HEAD = ("старт ОК",)
+    MARKERS_TAIL = ("едет", "на паузе")
 
-    if end_str:
-        status_line = f"{end_str} едет" if is_driving else f"{end_str} на паузе"
+    lines = existing_raw.splitlines()
+
+    # Срезаем "старт ОК" только из начала
+    while lines and any(m in lines[0] for m in MARKERS_HEAD):
+        lines.pop(0)
+
+    # Срезаем "едет" / "на паузе" только с конца
+    while lines and any(m in lines[-1] for m in MARKERS_TAIL):
+        lines.pop()
+
+    existing = "\n".join(lines).strip("\n")
+
+    # --- Статусная строка ---
+    if WRITE_STATUS:
+        if end_str:
+            status_line = f"{end_str} едет" if is_driving else f"{end_str} на паузе"
+        else:
+            status_line = "? едет"
+
+        if WITH_LOCATION and rec.location:
+            status_line = f"{status_line} {rec.location}"
     else:
-        status_line = "? едет"
+        status_line = ""
 
-    if rec.location:
-        status_line = f"{status_line} {rec.location}"
-
-    if start_str:
-        start_line = f"{start_str} старт ОК"
+    # --- Строка старта ---
+    if WRITE_START:
+        start_line = f"{start_str} старт ОК" if start_str else "? старт ОК"
     else:
-        start_line = "? старт ОК"
+        start_line = ""
 
-    if start_line == "? старт ОК" and status_line.startswith("? едет"):
-        combined = f"стоит {rec.location}" if rec.location else "стоит"
-    elif existing:
-        combined = f"{start_line}\n{existing}\n{status_line}"
+    # --- Сборка итогового текста ---
+    parts = [p for p in (start_line, existing, status_line) if p]
+
+    if not parts:
+        # все части пустые — нечего писать, пропускаем
+        combined = ""
+    elif len(parts) == 1 and parts[0] == existing:
+        # остался только existing — его можно оставить как есть
+        combined = existing
     else:
-        combined = f"{start_line}\n{status_line}"
+        combined = "\n".join(parts)
 
-    value_updates.append({
-        "range": f"{SHEET_NAME}!{col}{target_row}",
-        "values": [[combined]]
-    })
+    if combined:
+        value_updates.append({
+            "range": f"{SHEET_NAME}!{col}{target_row}",
+            "values": [[combined]]
+        })
 
-    mileage_str = "" if rec.can_mileage_km is None else str(rec.can_mileage_km)
-    note_requests.append({
-        "updateCells": {
-          "range": {
-              "sheetId": SHEET_ID,
-              "startRowIndex": target_row - 1,
-             "endRowIndex": target_row,
-             "startColumnIndex": col_idx,
-              "endColumnIndex": col_idx + 1,
-          },
-          "rows": [{
-              "values": [{
-                    "note": f"Пробег CAN: {mileage_str} км"
-             }]
-         }],
-            "fields": "note"
-        }
-    })
+    if rec.can_mileage_km is not None:
+        note_requests.append({
+            "updateCells": {
+            "range": {
+                "sheetId": SHEET_ID,
+                "startRowIndex": target_row - 1,
+                "endRowIndex": target_row,
+                "startColumnIndex": col_idx,
+                "endColumnIndex": col_idx + 1,
+            },
+            "rows": [{
+                "values": [{
+                        "note": f"Пробег CAN: {rec.can_mileage_km} км"
+                }]
+            }],
+                "fields": "note"
+            }
+        })
 
 written_values = 0
 written_notes = 0

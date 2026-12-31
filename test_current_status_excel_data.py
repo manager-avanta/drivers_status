@@ -352,7 +352,7 @@ for rec in records:  # <-- используем records
 
     # --- Строка старта ---
     if WRITE_START:
-        start_line = f"{start_str} старт ОК" if start_str else "? старт ОК"
+        start_line = (f"{start_str} старт ОК" if start_str else "? старт ОК") + "\n"
     else:
         start_line = ""
 
